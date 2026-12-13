@@ -468,22 +468,108 @@ function allLegalMoves(state) {
   return out;
 }
 
-function positional(type, r, c, color) {
-  // small center bonus; king safety handled by material for MVP
-  const center = (r >= 2 && r <= 5 && c >= 2 && c <= 5);
-  const bonus = (type === 'n' || type === 'b') ? 18 : (type === 's' ? 14 : 8);
-  return center ? bonus : 0;
+/* ---------- evaluation ---------- */
+// Compact positional heuristics (centipawns), computed rather than hardcoded.
+
+// Chebyshev ring distance from the central four squares: 0 = center, 3 = edge.
+function ringDist(r, c) {
+  const dr = Math.min(Math.abs(r - 3), Math.abs(r - 4));
+  const dc = Math.min(Math.abs(c - 3), Math.abs(c - 4));
+  return Math.max(dr, dc);
+}
+
+const PAWN_ADV = [0, 5, 12, 22, 38, 20];              // squares advanced from home rank
+const PHASE_UNIT = { n: 2, b: 2, r: 4, q: 8, s: 5 };  // king-table blending weight
+const PASSED_BY_DIST = [0, 80, 48, 30, 18, 10, 5, 0]; // by squares from promotion
+
+function positionalValue(type, r, c, color, eg) {
+  const home = 3 - ringDist(r, c);                     // 3 = center, 0 = edge
+  if (type === 'p') {
+    const adv = color === 'w' ? 6 - r : r - 1;
+    return PAWN_ADV[adv] + home * 2;
+  }
+  if (type === 'n') return home * 12;
+  if (type === 'b') return home * 9;
+  if (type === 'r') return home * 5;
+  if (type === 's') return home * 6;                   // sentinel likes center a bit more than a rook
+  if (type === 'q') return home * 3;
+  // king: home on the back rank in the middlegame, centralized in the endgame
+  const kRow = color === 'w' ? r : 7 - r;
+  const mid = kRow === 7 ? 16 : (kRow === 6 ? 8 : -8);
+  return Math.round((1 - eg) * mid + eg * (home * 10));
 }
 
 function evaluate(state) {
-  let score = 0;
   const board = state.board;
+  let score = 0;
+  let phase = 0;
+  const pawnFiles = { w: new Array(8).fill(0), b: new Array(8).fill(0) };
+  const pawns = { w: [], b: [] };
+  const rooks = { w: [], b: [] };
+  const bishops = { w: 0, b: 0 };
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const p = board[r][c];
+    if (!p) continue;
+    if (p.type === 'p') { pawnFiles[p.color][c]++; pawns[p.color].push({ r, c }); }
+    else if (p.type === 'r') rooks[p.color].push({ r, c });
+    else if (p.type === 'b') bishops[p.color]++;
+    if (p.type !== 'p' && p.type !== 'k') phase += PHASE_UNIT[p.type];
+  }
+  const eg = Math.max(0, Math.min(1, (20 - phase) / 20)); // 1 = pure endgame, 0 = full material
+
   for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
     const p = board[r][c];
     if (!p) continue;
     const sign = p.color === state.turn ? 1 : -1;
-    score += sign * VAL[p.type];
-    score += sign * positional(p.type, r, c, p.color);
+    score += sign * (VAL[p.type] + positionalValue(p.type, r, c, p.color, eg));
+  }
+
+  // bishop pair
+  if (bishops.w >= 2) score += state.turn === 'w' ? 30 : -30;
+  if (bishops.b >= 2) score += state.turn === 'b' ? 30 : -30;
+
+  for (const color of ['w', 'b']) {
+    const sgn = color === state.turn ? 1 : -1;
+    const other = color === 'w' ? 'b' : 'w';
+    const dir = color === 'w' ? -1 : 1;
+
+    // pawn structure: doubled, isolated, passed
+    for (const pw of pawns[color]) {
+      const { r, c } = pw;
+      if (pawnFiles[color][c] > 1) score -= sgn * 12;
+      const hasNeighbor = (c > 0 && pawnFiles[color][c - 1]) || (c < 7 && pawnFiles[color][c + 1]);
+      if (!hasNeighbor) score -= sgn * 14;
+      let passed = true;
+      for (const ep of pawns[other]) {
+        if (Math.abs(ep.c - c) <= 1 && (color === 'w' ? ep.r < r : ep.r > r)) { passed = false; break; }
+      }
+      if (passed) {
+        const dist = color === 'w' ? r : 7 - r;
+        score += sgn * PASSED_BY_DIST[dist];
+      }
+    }
+
+    // rooks: open / semi-open files, and the seventh rank
+    for (const rk of rooks[color]) {
+      if (!pawnFiles[color][rk.c] && !pawnFiles[other][rk.c]) score += sgn * 14;
+      else if (!pawnFiles[color][rk.c]) score += sgn * 8;
+      const second = color === 'w' ? 1 : 6;
+      if (rk.r === second) {
+        let blocked = false;
+        for (const ep of pawns[other]) if (ep.r === second) { blocked = true; break; }
+        if (!blocked) score += sgn * 18;
+      }
+    }
+
+    // king pawn shield (middlegame only)
+    const k = findKing(board, color);
+    if (k && eg < 1) {
+      let shield = 0;
+      for (const pw of pawns[color]) {
+        if (Math.abs(pw.c - k.c) <= 1 && (pw.r === k.r + dir || pw.r === k.r + 2 * dir)) shield++;
+      }
+      score += sgn * Math.round(8 * shield * (1 - eg));
+    }
   }
   return score;
 }
@@ -502,19 +588,64 @@ function notation(move, before) {
   return letter + (isCapture ? 'x' : '') + dest;
 }
 
+/* ---------- search ---------- */
+// Time budgets keep the UI responsive; the deadline is checked every 2048 nodes.
+const nowMs = (typeof performance !== 'undefined' && performance.now)
+  ? () => performance.now() : () => Date.now();
+let searchNodes = 0, searchDeadline = 0, searchAborted = false;
+
+const AI_LEVELS = {
+  easy:   { maxDepth: 2, timeMs: 400,  jitter: 80 }, // ±0.4 pawn of noise
+  medium: { maxDepth: 3, timeMs: 1500, jitter: 0 },
+  hard:   { maxDepth: 5, timeMs: 2500, jitter: 0 },
+};
+
+function moveOrderScore(m) {
+  let s = 0;
+  if (m.captured) s += 10 * VAL[m.captured.type] - VAL[m.piece.type]; // MVV-LVA
+  if (m.promotion) s += VAL.q;
+  if (m.castle) s += 15;
+  return s;
+}
+
+// Capture-only search at the leaves so the engine never evaluates a position
+// in the middle of an exchange (the horizon effect).
+function quiesce(state, alpha, beta, qdepth) {
+  searchNodes++;
+  if ((searchNodes & 2047) === 0 && nowMs() > searchDeadline) searchAborted = true;
+  if (searchAborted || qdepth >= 32) return evaluate(state);
+  const stand = evaluate(state);
+  if (stand >= beta) return stand;
+  if (stand > alpha) alpha = stand;
+  const caps = [];
+  for (const m of allLegalMoves(state)) if (m.captured || m.promotion) caps.push(m);
+  caps.sort((a, b) => moveOrderScore(b) - moveOrderScore(a));
+  for (const m of caps) {
+    const score = -quiesce(applyMove(state, m), -beta, -alpha, qdepth + 1);
+    if (searchAborted) return alpha;
+    if (score >= beta) return score;
+    if (score > alpha) alpha = score;
+  }
+  return alpha;
+}
+
 function negamax(state, depth, alpha, beta, ply) {
+  searchNodes++;
+  if ((searchNodes & 2047) === 0 && nowMs() > searchDeadline) searchAborted = true;
+  if (searchAborted) return 0;
   const moves = allLegalMoves(state);
   if (moves.length === 0) {
     if (isInCheck(state, state.turn)) return -100000 + ply;
     return 0; // stalemate
   }
   if (state.halfmove >= 100) return 0; // fifty-move rule draw
-  if (depth === 0) return evaluate(state);
-  moves.sort((a, b) => (b.captured ? 1 : 0) - (a.captured ? 1 : 0));
+  if (depth <= 0) return quiesce(state, alpha, beta, 0);
+  moves.sort((a, b) => moveOrderScore(b) - moveOrderScore(a));
   let best = -Infinity;
   for (const m of moves) {
     const next = applyMove(state, m);
     const score = -negamax(next, depth - 1, -beta, -alpha, ply + 1);
+    if (searchAborted) return best === -Infinity ? 0 : best;
     if (score > best) best = score;
     if (best > alpha) alpha = best;
     if (alpha >= beta) break;
@@ -522,19 +653,37 @@ function negamax(state, depth, alpha, beta, ply) {
   return best;
 }
 
+// Iterative deepening: each completed depth improves move ordering for the
+// next one. If the time budget runs out mid-iteration, the best move from
+// the last completed depth is kept.
 function findBestMove(state, difficulty) {
-  const depth = difficulty === 'easy' ? 1 : difficulty === 'medium' ? 2 : 3;
+  const cfg = AI_LEVELS[difficulty] || AI_LEVELS.medium;
   const moves = allLegalMoves(state);
   if (!moves.length) return null;
-  const isEasy = difficulty === 'easy';
+  searchNodes = 0;
+  searchAborted = false;
+  searchDeadline = nowMs() + cfg.timeMs;
   let best = null, bestScore = -Infinity;
-  for (const m of moves) {
-    const next = applyMove(state, m);
-    let score = -negamax(next, depth - 1, -Infinity, Infinity, 1);
-    if (isEasy) score += (Math.random() - 0.5) * 80;
-    if (score > bestScore) { bestScore = score; best = m; }
+  for (let d = 1; d <= cfg.maxDepth; d++) {
+    const order = moves.slice().sort((a, b) => {
+      const pa = a === best ? 1 : 0, pb = b === best ? 1 : 0;
+      if (pa !== pb) return pb - pa;
+      return moveOrderScore(b) - moveOrderScore(a);
+    });
+    let alpha = -Infinity, iterBest = null, iterScore = -Infinity, done = true;
+    for (const m of order) {
+      const next = applyMove(state, m);
+      let score = -negamax(next, d - 1, -Infinity, -alpha, 1);
+      if (searchAborted) { done = false; break; }
+      if (cfg.jitter) score += (Math.random() - 0.5) * cfg.jitter;
+      if (score > iterScore) { iterScore = score; iterBest = m; }
+      if (score > alpha) alpha = score;
+    }
+    if (done && iterBest) { best = iterBest; bestScore = iterScore; }
+    if (!done) break; // keep the previous depth's best move
+    if (bestScore >= 90000 || bestScore <= -90000) break; // forced mate found
   }
-  return best;
+  return best || moves[0];
 }
 
 function checkGameOver(state) {

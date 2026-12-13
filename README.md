@@ -64,9 +64,18 @@ Pawns on rank 2. Black mirrors the setup (✧ Sentinel on a8, ♖ rook on h8).
 
 ## The AI opponent
 
-- **Negamax search with alpha–beta pruning** over material and positional evaluation.
-- **Easy** — depth 1 plus random noise (±0.4 pawns): beatable, with the occasional blunder.
-- **Medium** — depth 2. **Hard** — depth 3.
+- **Negamax search with alpha–beta pruning**, iterative deepening under a time
+  budget, MVV–LVA move ordering, and capture-only **quiescence search** at the
+  leaves — it never evaluates a position in the middle of an exchange.
+- Evaluation: material plus computed positional terms — center control for every
+  piece, pawn advancement, king safety (home on the back rank in the middlegame,
+  centralized in the endgame, pawn shield), pawn structure (doubled, isolated,
+  passed), the bishop pair, and rooks on open files and the seventh rank.
+- **Easy** — searches up to 2 plies (0.4 s budget) plus ±0.4-pawn random noise:
+  beatable, with the occasional blunder.
+- **Medium** — up to 3 plies (1.5 s budget). **Hard** — up to 5 plies (2.5 s
+  budget). On slower devices it settles at whatever depth fits the budget, so
+  the interface stays responsive.
 - Piece values: pawn 1.0 · knight 3.2 · bishop 3.3 · rook 5.0 · **Sentinel 5.2** · queen 9.0.
 
 ## Match history & stats
