@@ -4,7 +4,7 @@
 
 ## How to run
 
-Open [`enhanced-chess.html`](enhanced-chess.html) in any modern browser (Chrome, Safari, Firefox, Edge). That's it — the file *is* the app.
+Open [`index.html`](index.html) in any modern browser (Chrome, Safari, Firefox, Edge). That's it — the file *is* the app.
 
 - You play **White** (bottom of the board); the AI plays Black.
 - Click a piece to see its legal moves, then click a destination square.
@@ -93,7 +93,7 @@ Nothing ever leaves your machine — no account, no server, no analytics.
 
 ```
 newChess/
-├── enhanced-chess.html   # the entire game — open this
+├── index.html            # the entire game — open this
 ├── README.md
 └── .gitignore            # keeps .env and other secrets out of the repo
 ```
