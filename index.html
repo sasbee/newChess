@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Enhanced Chess — Offline</title>
+<title>newChess — Offline</title>
 <style>
   :root{
     --bg:#0b0e14; --bg2:#111623; --card:#161d2b; --line:#263046;
@@ -120,7 +120,7 @@
 <div class="wrap">
   <header class="top">
     <div class="brand">
-      <h1>Enhanced <span>Chess</span></h1>
+      <h1>new<span>Chess</span></h1>
       <div class="tag">Offline · single-player · 2D — Sentinel variant</div>
     </div>
     <div class="controls">
@@ -179,7 +179,7 @@
   </main>
 
   <footer>
-    Enhanced Chess: each side's a-corner rook is replaced by a <b>Sentinel</b> (moves like a rook, but leaps over its own pieces). Kingside castling only. Auto-queen promotion. Fifty-move rule enforced.<br>
+    newChess: each side's a-corner rook is replaced by a <b>Sentinel</b> (moves like a rook, but leaps over its own pieces). Kingside castling only. Auto-queen promotion. Fifty-move rule enforced.<br>
     Fully offline — runs from this file alone. History stored in your browser (IndexedDB). No account, no network.
   </footer>
 </div>
@@ -935,7 +935,7 @@ document.getElementById('soundBtn').addEventListener('click', (e) => {
 document.getElementById('exportBtn').addEventListener('click', async () => {
   const all = await loadHistory();
   if (!all.length) { alert('No history to export yet.'); return; }
-  downloadJSON('enhanced-chess-history.json', all);
+  downloadJSON('newChess-history.json', all);
 });
 document.getElementById('clearBtn').addEventListener('click', async () => {
   if (!confirm('Clear all match history? This cannot be undone.')) return;
