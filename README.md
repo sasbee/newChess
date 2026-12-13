@@ -6,7 +6,7 @@
 
 Open [`index.html`](index.html) in any modern browser (Chrome, Safari, Firefox, Edge). That's it — the file *is* the app.
 
-- You play **White** (bottom of the board); the AI plays Black.
+- Play as **White or Black** — the side toggle starts a new game; for Black the board flips and the opponent moves first.
 - Click a piece to see its legal moves, then click a destination square.
 - Difficulty (**Easy / Medium / Hard**) can be switched at any time — or choose **LLM** to play against a local language model ([setup below](#play-against-a-local-llm)).
 
@@ -158,6 +158,7 @@ Nothing ever leaves your machine — no account, no server, no analytics.
 - Single file, zero dependencies, fully offline — also playable online via GitHub Pages
 - Sentinel variant rules with legal-move highlighting and check indicator
 - Easy / Medium / Hard AI, move list, game clock
+- Choose your side — **White or Black** (board flips for Black)
 - Optional **Local LLM opponent** (Ollama / LM Studio) — engine-refereed moves with retry and built-in fallback
 - Sound effects with mute toggle, resign, new game, play-again banner
 - Match history with stats, JSON export, and clear

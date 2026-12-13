@@ -133,6 +133,10 @@
       <div class="tag">Offline · single-player · 2D — Sentinel variant</div>
     </div>
     <div class="controls">
+      <div class="seg" id="sideSeg" role="group" aria-label="Play as">
+        <button data-s="w" class="active" title="Play as White — you move first">White</button>
+        <button data-s="b" title="Play as Black — the opponent moves first">Black</button>
+      </div>
       <div class="seg" id="difficultySeg" role="group" aria-label="Difficulty">
         <button data-d="easy">Easy</button>
         <button data-d="medium" class="active">Medium</button>
@@ -156,7 +160,7 @@
         </div>
       </div>
       <div class="legend">
-        <span><i class="dot"></i><b>You</b> — White (bottom)</span>
+        <span><i class="dot"></i><b>You</b> — <span id="legendSide">White (bottom)</span></span>
         <span><b>✦</b> Sentinel — rook moves + leaps over own pieces</span>
         <span><b>Auto-queen</b> promotion</span>
       </div>
@@ -726,7 +730,20 @@ function checkGameOver(state) {
 // against allLegalMoves before it is allowed anywhere near the board.
 const LLM_DEFAULT_URL = 'http://127.0.0.1:11434';
 const LLM_MAX_TRIES = 3;
-const LLM_SYSTEM = 'You are playing Black in "Sentinel chess", a chess variant. The rules are standard chess except: (1) each side has a Sentinel on its a-file back rank instead of a rook - it moves like a rook along ranks and files but may leap over its own pieces (an enemy piece blocks it); (2) castling is kingside only, answered as e8g8; (3) pawns always promote to a queen automatically; (4) en passant and the fifty-move rule work as in standard chess. Reply with exactly one move in from-to format: the origin square then the destination square, for example "e7e5". No words, no punctuation, no explanation.';
+// The LLM plays the opposite of the human; side = the color it plays.
+function llmColorOf(g) { return (g && g.playerSide === 'b') ? 'w' : 'b'; }
+
+function llmSystem(side) {
+  const white = side === 'w';
+  return 'You are playing ' + (white ? 'White' : 'Black') + ' in "Sentinel chess", a chess variant. ' +
+    'The rules are standard chess except: (1) each side has a Sentinel on its a-file back rank instead of a rook - ' +
+    'it moves like a rook along ranks and files but may leap over its own pieces (an enemy piece blocks it); ' +
+    '(2) castling is kingside only, answered as ' + (white ? 'e1g1' : 'e8g8') + '; ' +
+    '(3) pawns always promote to a queen automatically; ' +
+    '(4) en passant and the fifty-move rule work as in standard chess. ' +
+    'Reply with exactly one move in from-to format: the origin square then the destination square, for example "' +
+    (white ? 'e2e4' : 'e7e5') + '". No words, no punctuation, no explanation.';
+}
 
 // ASCII board diagram: ranks 8-1 top to bottom, files a-h, uppercase = White,
 // lowercase = Black, '.' = empty. Deliberately not FEN: the Sentinel has no
@@ -750,11 +767,12 @@ function llmHistoryText(moveList) {
 }
 
 function buildLlmMessages(g) {
+  const white = llmColorOf(g) === 'w';
   const user = 'Board (uppercase White, lowercase Black, "." empty):\n' +
     llmBoardDiagram(g.state) +
     '\nMoves so far: ' + llmHistoryText(g.moveList) +
-    '\nYou are Black. Choose one legal move and reply with only the from-to coordinates (e.g. e7e5):';
-  return [{ role: 'system', content: LLM_SYSTEM }, { role: 'user', content: user }];
+    '\nYou are ' + (white ? 'White' : 'Black') + '. Choose one legal move and reply with only the from-to coordinates (e.g. ' + (white ? 'e2e4' : 'e7e5') + '):';
+  return [{ role: 'system', content: llmSystem(llmColorOf(g)) }, { role: 'user', content: user }];
 }
 
 // Extract a from-to pair from free-form text and validate it against the
@@ -778,7 +796,8 @@ function llmHandleReply(g, reply) {
   if (move) return { legal: true, move };
   const text = String(reply == null ? '' : reply).trim();
   if (text) g.llmMessages.push({ role: 'assistant', content: text.slice(0, 300) });
-  g.llmMessages.push({ role: 'user', content: 'That was not accepted. Reply with exactly one legal move in from-to format: origin square then destination square, e.g. e7e5 (for castling: e8g8). No other text.' });
+  const white = llmColorOf(g) === 'w';
+  g.llmMessages.push({ role: 'user', content: 'That was not accepted. Reply with exactly one legal move in from-to format: origin square then destination square, e.g. ' + (white ? 'e2e4' : 'e7e5') + ' (for castling: ' + (white ? 'e1g1' : 'e8g8') + '). No other text.' });
   return { legal: false, move: null };
 }
 
@@ -909,10 +928,11 @@ const historyEl = document.getElementById('history');
 const statTotal = document.getElementById('statTotal');
 const statWins = document.getElementById('statWins');
 const statRate = document.getElementById('statRate');
+const legendSideEl = document.getElementById('legendSide');
 
 let game = null;
 
-function freshGame(difficulty) {
+function freshGame(difficulty, playerSide) {
   return {
     state: newState(),
     selected: null,
@@ -922,6 +942,7 @@ function freshGame(difficulty) {
     result: null,       // 'win' | 'loss' | 'draw'
     resultDetail: null, // 'checkmate' | 'stalemate' | 'resign'
     difficulty: difficulty || 'medium',
+    playerSide: playerSide === 'b' ? 'b' : 'w', // the color the human plays
     opponent: 'engine',  // 'engine' | 'llm'
     llmMessages: null,   // LLM conversation, rebuilt per game / opponent switch
     llmModel: null,      // model that played, for the match record
@@ -943,8 +964,11 @@ function render() {
   const inCheckColor = isInCheck(state, state.turn) ? state.turn : null;
   const kingSq = inCheckColor ? findKing(state.board, inCheckColor) : null;
 
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
+  const flipped = game.playerSide === 'b';
+  for (let i = 0; i < 8; i++) {
+    for (let j = 0; j < 8; j++) {
+      const r = flipped ? 7 - i : i;   // display row -> real rank
+      const c = flipped ? 7 - j : j;   // display col -> real file
       const sq = document.createElement('div');
       const light = (r + c) % 2 === 0;
       sq.className = 'sq ' + (light ? 'light' : 'dark');
@@ -957,8 +981,8 @@ function render() {
       const target = game.legalCache.find(m => m.to.r === r && m.to.c === c);
       if (target) sq.classList.add(target.captured ? 'capture' : 'legal');
 
-      if (r === 7) { const l = document.createElement('span'); l.className = 'file-label'; l.textContent = FILES[c]; sq.appendChild(l); }
-      if (c === 0) { const l = document.createElement('span'); l.className = 'rank-label'; l.textContent = 8 - r; sq.appendChild(l); }
+      if (i === 7) { const l = document.createElement('span'); l.className = 'file-label'; l.textContent = FILES[c]; sq.appendChild(l); }
+      if (j === 0) { const l = document.createElement('span'); l.className = 'rank-label'; l.textContent = 8 - r; sq.appendChild(l); }
 
       const piece = state.board[r][c];
       if (piece) {
@@ -977,15 +1001,19 @@ function render() {
   if (game.status === 'over' || game.status === 'resigned') {
     // banner handled elsewhere
   } else if (game.thinking) {
-    statusMain.textContent = game.opponent === 'llm' ? 'LLM is thinking…' : 'Black is thinking…';
+    statusMain.textContent = game.opponent === 'llm' ? 'LLM is thinking…' : (game.playerSide === 'b' ? 'White is thinking…' : 'Black is thinking…');
     statusMain.classList.remove('check');
   } else {
-    const inCheck = isInCheck(state, 'w');
-    statusMain.textContent = inCheck ? 'Your king is in check!' : 'White to move';
-    statusMain.classList.toggle('check', inCheck);
+    const yourTurn = state.turn === game.playerSide;
+    const inCheck = isInCheck(state, game.playerSide);
+    statusMain.textContent = yourTurn
+      ? (inCheck ? 'Your king is in check!' : 'Your move')
+      : (state.turn === 'w' ? 'White to move' : 'Black to move');
+    statusMain.classList.toggle('check', yourTurn && inCheck);
   }
   const moveNo = Math.floor(state.moveCount / 2) + 1;
   statusSub.textContent = 'Move ' + moveNo + ' · ' + fmtElapsed(currentElapsed()) + ' · ' + (game.opponent === 'llm' ? 'LLM' : game.difficulty);
+  legendSideEl.textContent = game.playerSide === 'w' ? 'White (bottom)' : 'Black (bottom)';
 
   // moves list
   if (game.moveList.length === 0) {
@@ -1009,7 +1037,7 @@ boardEl.addEventListener('click', (e) => {
     if (move) { doMove(move); return; }
   }
   const piece = game.state.board[r][c];
-  if (piece && piece.color === 'w' && game.state.turn === 'w') {
+  if (piece && piece.color === game.playerSide && game.state.turn === game.playerSide) {
     game.selected = { r, c };
     game.legalCache = legalMoves(game.state, r, c);
     render();
@@ -1032,7 +1060,7 @@ function doMove(move) {
   const before = game.state;
   const note = notation(move, before);
   const isCapture = !!move.captured;
-  const wasHumanMove = before.turn === 'w';
+  const wasHumanMove = before.turn === game.playerSide;
   game.state = applyMove(before, move);
   game.lastMove = { from: move.from, to: move.to };
   game.popPending = { r: move.to.r, c: move.to.c };
@@ -1063,17 +1091,19 @@ function doMove(move) {
   if (wasHumanMove) {
     game.thinking = true;
     render();
-    setTimeout(aiTurn, 350);
+    const g = game;
+    setTimeout(() => aiTurn(g), 350);
   }
 }
 
-function aiTurn() {
-  if (game.status !== 'playing') return;
-  if (game.opponent === 'llm') { llmAiTurn(); return; }
-  game.thinking = false;
-  const over = checkGameOver(game.state);
+function aiTurn(g) {
+  if (!g) g = game;
+  if (g !== game || g.status !== 'playing') return; // a new game started meanwhile
+  if (g.opponent === 'llm') { llmAiTurn(); return; }
+  g.thinking = false;
+  const over = checkGameOver(g.state);
   if (over) { finishMatch(over); return; }
-  const move = findBestMove(game.state, game.difficulty);
+  const move = findBestMove(g.state, g.difficulty);
   if (move) doMove(move);
 }
 
@@ -1208,7 +1238,8 @@ async function llmAiTurn() {
 function finishMatch(over) {
   game.status = 'over';
   game.endTime = Date.now();
-  const playerWon = over === 'checkmate' && game.state.turn === 'b';
+  const oppColor = game.playerSide === 'w' ? 'b' : 'w';
+  const playerWon = over === 'checkmate' && game.state.turn === oppColor;
   const drawn = over === 'stalemate' || over === 'fifty';
   const result = drawn ? 'draw' : (playerWon ? 'win' : 'loss');
   game.result = result;
@@ -1218,7 +1249,7 @@ function finishMatch(over) {
   sfx.end();
   const title = result === 'win' ? '🏆 You win!' : result === 'loss' ? '💀 You lose' : '🤝 Draw';
   const sub = over === 'checkmate'
-    ? (result === 'win' ? 'Black checkmated' : 'You were checkmated')
+    ? (result === 'win' ? (game.playerSide === 'w' ? 'Black checkmated' : 'White checkmated') : 'You were checkmated')
     : over === 'stalemate' ? 'Stalemate — the game is drawn'
     : over === 'fifty' ? 'Fifty-move rule — the game is drawn'
     : 'Game over';
@@ -1238,21 +1269,29 @@ function finishMatch(over) {
     detail: over,
     moves: game.state.moveCount,
     durationSeconds: Math.round((game.endTime - game.startTime) / 1000),
-    side: 'white'
+    side: game.playerSide
   };
   saveMatch(match).then(() => renderHistory());
 }
 
-function newGame() {
+function newGame(side) {
   if (game && game.status === 'playing' && game.state.moveCount > 0) {
     if (!confirm('Start a new game? The current match will be discarded.')) return;
   }
   const prev = game;
-  game = freshGame(prev ? prev.difficulty : 'medium');
+  game = freshGame(prev ? prev.difficulty : 'medium', side || (prev ? prev.playerSide : 'w'));
   if (prev && prev.opponent === 'llm') game.opponent = 'llm';
   hideBanner();
   updateLlmPanel();
+  updateSideSeg();
   render();
+  if (game.playerSide === 'b') {
+    // the opponent (White) moves first
+    game.thinking = true;
+    render();
+    const g = game;
+    setTimeout(() => aiTurn(g), 350);
+  }
 }
 
 function resign() {
@@ -1280,7 +1319,7 @@ function resign() {
     detail: 'resign',
     moves: game.state.moveCount,
     durationSeconds: Math.round((game.endTime - game.startTime) / 1000),
-    side: 'white'
+    side: game.playerSide
   };
   saveMatch(match).then(() => renderHistory());
 }
@@ -1310,6 +1349,15 @@ async function renderHistory() {
 }
 
 /* ---------- buttons ---------- */
+function updateSideSeg() {
+  if (!game) return;
+  document.querySelectorAll('#sideSeg button').forEach(b => b.classList.toggle('active', b.dataset.s === game.playerSide));
+}
+document.getElementById('sideSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-s]');
+  if (!btn || !game) return;
+  newGame(btn.dataset.s);
+});
 document.getElementById('difficultySeg').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-d]');
   if (!btn) return;
@@ -1325,9 +1373,9 @@ document.getElementById('difficultySeg').addEventListener('click', (e) => {
   updateLlmPanel();
   render();
 });
-document.getElementById('newGameBtn').addEventListener('click', newGame);
+document.getElementById('newGameBtn').addEventListener('click', () => newGame());
 document.getElementById('resignBtn').addEventListener('click', resign);
-document.getElementById('bannerNewBtn').addEventListener('click', newGame);
+document.getElementById('bannerNewBtn').addEventListener('click', () => newGame());
 document.getElementById('soundBtn').addEventListener('click', (e) => {
   soundOn = !soundOn;
   e.currentTarget.textContent = soundOn ? '🔊' : '🔇';
@@ -1372,6 +1420,7 @@ setInterval(() => { if (game && game.status === 'playing' && !game.thinking) ren
 
 game = freshGame('medium');
 updateLlmPanel();
+updateSideSeg();
 render();
 renderHistory();
 </script>
