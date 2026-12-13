@@ -1,8 +1,8 @@
 # newChess
 
-**newChess** is an enhanced chess variant built around a brand-new piece — the **Sentinel** — with a built-in AI opponent and persistent match history. It is a single self-contained HTML file: no build step, no dependencies, no network. It runs entirely offline.
+**newChess** is an enhanced chess variant built around a brand-new piece — the **Sentinel** — with a built-in AI opponent and persistent match history. It is a single self-contained HTML file: no build step, no dependencies, no network requests. It runs entirely offline — and it is also published on GitHub Pages (see below).
 
-## How to run
+## Play locally
 
 Open [`index.html`](index.html) in any modern browser (Chrome, Safari, Firefox, Edge). That's it — the file *is* the app.
 
@@ -10,11 +10,19 @@ Open [`index.html`](index.html) in any modern browser (Chrome, Safari, Firefox, 
 - Click a piece to see its legal moves, then click a destination square.
 - Difficulty (**Easy / Medium / Hard**) can be switched at any time.
 
+## Play online
+
+The game ships with this repository through GitHub Pages:
+
+**https://sasbee.github.io/newChess/**
+
+On a phone, open the link and use **Share → Add to Home Screen** for an app-style icon. The page makes no network requests of its own, so once loaded it keeps working offline too.
+
 ## The new rules
 
 Every standard chess rule still applies — piece movement, check, checkmate, stalemate, the two-square pawn opening, and en passant — **except** where the rules below change things.
 
-### 1. The Sentinel — a new piece ✦ (white) / ✧ (black)
+### 1. The Sentinel — a new piece ✦
 
 Each side's **a-corner rook is replaced by a Sentinel**: White's sits on **a1**, Black's on **a8**. The Sentinel moves along ranks and files like a rook, with one twist:
 
@@ -60,7 +68,7 @@ Back rank (White), left to right:
 a1 ✦ Sentinel · b1 ♘ · c1 ♗ · d1 ♕ · e1 ♔ · f1 ♗ · g1 ♘ · h1 ♖
 ```
 
-Pawns on rank 2. Black mirrors the setup (✧ Sentinel on a8, ♖ rook on h8).
+Pawns on rank 2. Black mirrors the setup (✦ Sentinel on a8, ♜ rook on h8). White pieces render with outline glyphs, black with solid ones; both Sentinels use the same ✦ star, colored by their owner.
 
 ## The AI opponent
 
@@ -92,7 +100,7 @@ Nothing ever leaves your machine — no account, no server, no analytics.
 
 ## Features at a glance
 
-- Single file, zero dependencies, fully offline
+- Single file, zero dependencies, fully offline — also playable online via GitHub Pages
 - Sentinel variant rules with legal-move highlighting and check indicator
 - Easy / Medium / Hard AI, move list, game clock
 - Sound effects with mute toggle, resign, new game, play-again banner
