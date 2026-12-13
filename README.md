@@ -1,6 +1,6 @@
 # newChess
 
-**newChess** is an enhanced chess variant built around a brand-new piece — the **Sentinel** — with a built-in AI opponent and persistent match history. It is a single self-contained HTML file: no build step, no dependencies, no network requests. It runs entirely offline — and it is also published on GitHub Pages (see below).
+**newChess** is an enhanced chess variant built around a brand-new piece — the **Sentinel** — with a built-in AI opponent and persistent match history. It is a single self-contained HTML file: no build step, no dependencies, no network requests. It runs entirely offline — and it is also published on GitHub Pages (see below). The one exception is the optional [Local LLM opponent](#play-against-a-local-llm), which talks only to a server on your own machine.
 
 ## Play locally
 
@@ -8,7 +8,7 @@ Open [`index.html`](index.html) in any modern browser (Chrome, Safari, Firefox, 
 
 - You play **White** (bottom of the board); the AI plays Black.
 - Click a piece to see its legal moves, then click a destination square.
-- Difficulty (**Easy / Medium / Hard**) can be switched at any time.
+- Difficulty (**Easy / Medium / Hard**) can be switched at any time — or choose **LLM** to play against a local language model ([setup below](#play-against-a-local-llm)).
 
 ## Play online
 
@@ -86,13 +86,68 @@ Pawns on rank 2. Black mirrors the setup (✦ Sentinel on a8, ♜ rook on h8). W
   the interface stays responsive.
 - Piece values: pawn 1.0 · knight 3.2 · bishop 3.3 · rook 5.0 · **Sentinel 5.2** · queen 9.0.
 
+## Play against a local LLM
+
+A fourth opponent sits beside Easy / Medium / Hard: pick **LLM** and the game
+plays Black using a language model running **on your own machine**. It works
+with [Ollama](https://ollama.com) and any OpenAI-compatible local server
+(LM Studio, llama.cpp).
+
+The design is **LLM proposes, engine referees**:
+
+- Each turn the game sends the model the Sentinel rules in one paragraph, an
+  ASCII board diagram (uppercase White, lowercase Black, `S` = Sentinel), the
+  move list so far, and asks for exactly one move in from-to coordinates
+  (e.g. `e7e5`).
+- Every reply is validated against the engine's legal moves. Garbled or
+  illegal answers get a correction and are retried — up to 3 tries.
+- If the server is unreachable, or the model never produces a legal move, the
+  built-in engine plays instead and an on-board notice explains why. The LLM
+  can play weakly — it can never play illegally.
+
+### Setup — Ollama
+
+1. Install Ollama, then pull an instruction-tuned model:
+   `ollama pull llama3.1:8b` (bigger models play better chess but think
+   longer; anything instruct-tuned works).
+2. Make sure the Ollama server is running: `ollama serve` (the desktop app
+   runs it for you).
+3. **Open the game from a local server** — not the hosted page and not the
+   raw file. By default Ollama only accepts browser requests from pages
+   served at `http://localhost`, and browsers block web pages from calling
+   local servers for security. In the game folder run:
+
+   ```
+   python3 -m http.server 8765
+   ```
+
+   then visit **http://localhost:8765** (Safari may ask for local-network
+   permission once — allow it).
+4. In newChess pick **LLM**, leave the server at `http://127.0.0.1:11434`,
+   press **Test connection**, and play. With the Model field blank, the first
+   model the server reports is used.
+5. Prefer to open `index.html` directly, or use another origin? Restart
+   Ollama with `OLLAMA_ORIGINS='*' ollama serve` to allow any page.
+
+### Setup — LM Studio (or any OpenAI-compatible server)
+
+1. Load a chat model, open the developer / server tab, start the server
+   (default port 1234) and **enable CORS**.
+2. In newChess pick **LLM**, set the server to `http://127.0.0.1:1234`,
+   press **Test connection**, and play.
+
+The server URL and model name are remembered between visits (localStorage).
+Matches against the LLM are recorded in history with the opponent type and
+the model name. LLM mode is meant for the machine that runs the model —
+the hosted page above cannot reach it by design.
+
 ## Match history & stats
 
 Every finished match — win, loss, draw, or resignation — is stored **in your browser**:
 
 - Primary store: IndexedDB database `enhanced-chess-db` (object store `matches`).
 - Fallback: localStorage key `enhanced-chess-scores` when IndexedDB is unavailable.
-- Each record keeps: date, difficulty, result (`win` / `loss` / `draw`), how it ended (checkmate, stalemate, fifty-move rule, resignation), move count, duration, and your side.
+- Each record keeps: date, difficulty, opponent (built-in AI or `llm`, plus the model name), result (`win` / `loss` / `draw`), how it ended (checkmate, stalemate, fifty-move rule, resignation), move count, duration, and your side.
 - The sidebar shows lifetime stats: **matches played, wins, win rate**.
 - **Export JSON** downloads every record; **Clear history** wipes them (with confirmation).
 
@@ -103,6 +158,7 @@ Nothing ever leaves your machine — no account, no server, no analytics.
 - Single file, zero dependencies, fully offline — also playable online via GitHub Pages
 - Sentinel variant rules with legal-move highlighting and check indicator
 - Easy / Medium / Hard AI, move list, game clock
+- Optional **Local LLM opponent** (Ollama / LM Studio) — engine-refereed moves with retry and built-in fallback
 - Sound effects with mute toggle, resign, new game, play-again banner
 - Match history with stats, JSON export, and clear
 

@@ -112,6 +112,15 @@
   .empty{color:var(--muted);font-size:.82rem;text-align:center;padding:14px 4px}
   .panel-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
   .panel-actions .btn{font-size:.78rem;padding:7px 11px}
+  .llm-field{display:block;font-size:.75rem;color:var(--muted);margin-bottom:9px}
+  .llm-field input{display:block;width:100%;margin-top:4px;background:#0d1119;border:1px solid var(--line);border-radius:9px;color:var(--text);font-family:inherit;font-size:.85rem;padding:8px 10px}
+  .llm-field input:focus{outline:none;border-color:var(--accent)}
+  .llm-out{font-size:.76rem;margin-top:9px;color:var(--muted);line-height:1.5;white-space:pre-line}
+  .llm-out.ok{color:var(--accent)} .llm-out.err{color:#f87171}
+  .llm-hint{font-size:.72rem;color:var(--muted);margin-top:10px;line-height:1.55;border-top:1px solid var(--line);padding-top:9px}
+  .llm-hint code{background:#0d1119;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:.95em}
+  .toast{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:rgba(13,17,25,.96);border:1px solid var(--line);color:var(--text);font-size:.78rem;padding:8px 14px;border-radius:10px;z-index:20;box-shadow:0 8px 24px rgba(0,0,0,.5);max-width:92%;text-align:center}
+  .toast.warn{border-color:var(--amber);color:var(--amber)}
   footer{text-align:center;color:var(--muted);font-size:.78rem;padding:28px 0 6px;line-height:1.7}
   @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -128,6 +137,7 @@
         <button data-d="easy">Easy</button>
         <button data-d="medium" class="active">Medium</button>
         <button data-d="hard">Hard</button>
+        <button data-d="llm" title="Play against a local LLM (Ollama / LM Studio)">LLM</button>
       </div>
       <button class="btn primary" id="newGameBtn">New game</button>
       <button class="btn danger" id="resignBtn">Resign</button>
@@ -158,6 +168,20 @@
         <div id="status-main">White to move</div>
         <div id="status-sub">Move 1 · 00:00</div>
       </div>
+      <div class="panel" id="llmPanel" hidden>
+        <h2>Local LLM opponent</h2>
+        <label class="llm-field">Server URL
+          <input id="llmUrl" type="text" spellcheck="false" placeholder="http://127.0.0.1:11434">
+        </label>
+        <label class="llm-field">Model (optional — auto-detected)
+          <input id="llmModel" type="text" spellcheck="false" placeholder="e.g. llama3.1:8b — blank = first model found">
+        </label>
+        <div class="panel-actions" style="margin-top:4px">
+          <button class="btn" id="llmTestBtn">Test connection</button>
+        </div>
+        <div class="llm-out" id="llmTestOut"></div>
+        <div class="llm-hint">Runs a model on <b>this machine</b> — Ollama (<code>ollama serve</code>) or LM Studio (enable CORS). Ollama accepts this game by default only from pages served at <code>http://localhost</code> — see the README for setup. The rules engine referees every move: illegal or garbled answers are retried, then the built-in AI plays instead. Nothing leaves your machine.</div>
+      </div>
       <div class="panel">
         <h2>Moves</h2>
         <div class="move-list" id="moveList"><div class="empty">No moves yet</div></div>
@@ -180,7 +204,7 @@
 
   <footer>
     newChess: each side's a-corner rook is replaced by a <b>Sentinel</b> (moves like a rook, but leaps over its own pieces). Kingside castling only. Auto-queen promotion. Fifty-move rule enforced.<br>
-    Fully offline — runs from this file alone. History stored in your browser (IndexedDB). No account, no network.
+    Fully offline — runs from this file alone. History stored in your browser (IndexedDB). No account, no network — except the optional Local LLM opponent, which talks only to a server on your own machine.
   </footer>
 </div>
 
@@ -696,6 +720,86 @@ function checkGameOver(state) {
   if (inCheck) return 'checkmate';
   return 'stalemate';
 }
+
+/* ---------- local LLM opponent (engine-refereed) ---------- */
+// The LLM proposes moves; the engine referees. Every answer is validated
+// against allLegalMoves before it is allowed anywhere near the board.
+const LLM_DEFAULT_URL = 'http://127.0.0.1:11434';
+const LLM_MAX_TRIES = 3;
+const LLM_SYSTEM = 'You are playing Black in "Sentinel chess", a chess variant. The rules are standard chess except: (1) each side has a Sentinel on its a-file back rank instead of a rook - it moves like a rook along ranks and files but may leap over its own pieces (an enemy piece blocks it); (2) castling is kingside only, answered as e8g8; (3) pawns always promote to a queen automatically; (4) en passant and the fifty-move rule work as in standard chess. Reply with exactly one move in from-to format: the origin square then the destination square, for example "e7e5". No words, no punctuation, no explanation.';
+
+// ASCII board diagram: ranks 8-1 top to bottom, files a-h, uppercase = White,
+// lowercase = Black, '.' = empty. Deliberately not FEN: the Sentinel has no
+// standard FEN letter, and a diagram is easier for small models to read.
+function llmBoardDiagram(state) {
+  const lines = ['  a b c d e f g h'];
+  for (let r = 0; r < 8; r++) {
+    const row = [];
+    for (let c = 0; c < 8; c++) {
+      const p = state.board[r][c];
+      row.push(p ? (p.color === 'w' ? p.type.toUpperCase() : p.type) : '.');
+    }
+    lines.push((8 - r) + ' ' + row.join(' '));
+  }
+  return lines.join('\n');
+}
+
+function llmHistoryText(moveList) {
+  if (!moveList || !moveList.length) return '(none - the game has just started)';
+  return moveList.map((row, i) => (i + 1) + '. ' + row.white + (row.black ? ' ' + row.black : '')).join(' ');
+}
+
+function buildLlmMessages(g) {
+  const user = 'Board (uppercase White, lowercase Black, "." empty):\n' +
+    llmBoardDiagram(g.state) +
+    '\nMoves so far: ' + llmHistoryText(g.moveList) +
+    '\nYou are Black. Choose one legal move and reply with only the from-to coordinates (e.g. e7e5):';
+  return [{ role: 'system', content: LLM_SYSTEM }, { role: 'user', content: user }];
+}
+
+// Extract a from-to pair from free-form text and validate it against the
+// engine's legal moves. Tolerant of case, separators ("e2-e4", "e2 to e4"),
+// and surrounding chatter; returns null for anything unparseable or illegal.
+function parseLlmMove(text, state) {
+  if (text == null) return null;
+  const m = String(text).toLowerCase().match(/([a-h][1-8])\s*(?:-|to|x|:|,|\s)*\s*([a-h][1-8])/);
+  if (!m) return null;
+  const from = { r: 8 - +m[1][1], c: FILES.indexOf(m[1][0]) };
+  const to = { r: 8 - +m[2][1], c: FILES.indexOf(m[2][0]) };
+  return allLegalMoves(state).find(mv =>
+    mv.from.r === from.r && mv.from.c === from.c && mv.to.r === to.r && mv.to.c === to.c) || null;
+}
+
+// One step of the retry protocol: a legal reply returns {legal:true, move};
+// anything else appends a correction exchange to the conversation and returns
+// {legal:false}. Shared by the live async loop and the tests.
+function llmHandleReply(g, reply) {
+  const move = parseLlmMove(reply, g.state);
+  if (move) return { legal: true, move };
+  const text = String(reply == null ? '' : reply).trim();
+  if (text) g.llmMessages.push({ role: 'assistant', content: text.slice(0, 300) });
+  g.llmMessages.push({ role: 'user', content: 'That was not accepted. Reply with exactly one legal move in from-to format: origin square then destination square, e.g. e7e5 (for castling: e8g8). No other text.' });
+  return { legal: false, move: null };
+}
+
+// Live loop: up to LLM_MAX_TRIES requests, each answer checked by the engine.
+// ask(messages) returns a Promise<string>. Resolves to {move, attempts}, or
+// {move:null, attempts} when the model never produced a legal move, or null
+// if the game was resigned mid-thought.
+async function llmPlayMove(g, ask) {
+  if (!g.llmMessages) g.llmMessages = buildLlmMessages(g);
+  for (let attempt = 1; attempt <= LLM_MAX_TRIES; attempt++) {
+    if (g.status !== 'playing') return null;
+    let reply;
+    try { reply = await ask(g.llmMessages); }
+    catch (err) { reply = ''; g.llmLastError = String((err && err.message) || err); }
+    if (g.status !== 'playing') return null;
+    const h = llmHandleReply(g, reply);
+    if (h.legal) return { move: h.move, attempts: attempt };
+  }
+  return { move: null, attempts: LLM_MAX_TRIES };
+}
+
 const LS_KEY = 'enhanced-chess-scores';
 const DB_NAME = 'enhanced-chess-db';
 const DB_VER = 1;
@@ -818,6 +922,9 @@ function freshGame(difficulty) {
     result: null,       // 'win' | 'loss' | 'draw'
     resultDetail: null, // 'checkmate' | 'stalemate' | 'resign'
     difficulty: difficulty || 'medium',
+    opponent: 'engine',  // 'engine' | 'llm'
+    llmMessages: null,   // LLM conversation, rebuilt per game / opponent switch
+    llmModel: null,      // model that played, for the match record
     startTime: Date.now(),
     endTime: null,
     thinking: false,
@@ -870,7 +977,7 @@ function render() {
   if (game.status === 'over' || game.status === 'resigned') {
     // banner handled elsewhere
   } else if (game.thinking) {
-    statusMain.textContent = 'Black is thinking…';
+    statusMain.textContent = game.opponent === 'llm' ? 'LLM is thinking…' : 'Black is thinking…';
     statusMain.classList.remove('check');
   } else {
     const inCheck = isInCheck(state, 'w');
@@ -878,7 +985,7 @@ function render() {
     statusMain.classList.toggle('check', inCheck);
   }
   const moveNo = Math.floor(state.moveCount / 2) + 1;
-  statusSub.textContent = 'Move ' + moveNo + ' · ' + fmtElapsed(currentElapsed()) + ' · ' + game.difficulty;
+  statusSub.textContent = 'Move ' + moveNo + ' · ' + fmtElapsed(currentElapsed()) + ' · ' + (game.opponent === 'llm' ? 'LLM' : game.difficulty);
 
   // moves list
   if (game.moveList.length === 0) {
@@ -962,11 +1069,140 @@ function doMove(move) {
 
 function aiTurn() {
   if (game.status !== 'playing') return;
+  if (game.opponent === 'llm') { llmAiTurn(); return; }
   game.thinking = false;
   const over = checkGameOver(game.state);
   if (over) { finishMatch(over); return; }
   const move = findBestMove(game.state, game.difficulty);
   if (move) doMove(move);
+}
+
+/* ---------- local LLM wiring ---------- */
+const LLM_CFG_KEY = 'newchess-llm-cfg';
+const llmPanelEl = document.getElementById('llmPanel');
+const llmUrlEl = document.getElementById('llmUrl');
+const llmModelEl = document.getElementById('llmModel');
+const llmTestBtn = document.getElementById('llmTestBtn');
+const llmTestOut = document.getElementById('llmTestOut');
+
+function loadLLMCfg() {
+  let cfg = {};
+  try { cfg = JSON.parse(localStorage.getItem(LLM_CFG_KEY)) || {}; } catch (e) { /* ignore */ }
+  return { url: String(cfg.url || '').trim() || LLM_DEFAULT_URL, model: String(cfg.model || '').trim() };
+}
+
+function saveLLMCfg() {
+  try {
+    localStorage.setItem(LLM_CFG_KEY, JSON.stringify({
+      url: llmUrlEl.value.trim() || LLM_DEFAULT_URL,
+      model: llmModelEl.value.trim()
+    }));
+  } catch (e) { /* storage unavailable */ }
+}
+
+function updateLlmPanel() {
+  const on = !!(game && game.opponent === 'llm');
+  llmPanelEl.hidden = !on;
+  if (on) {
+    const cfg = loadLLMCfg();
+    if (!llmUrlEl.value.trim()) llmUrlEl.value = cfg.url;
+    if (!llmModelEl.value.trim()) llmModelEl.value = cfg.model;
+  }
+}
+
+function showToast(msg, ms) {
+  const t = document.createElement('div');
+  t.className = 'toast warn';
+  t.textContent = msg;
+  boardEl.parentElement.appendChild(t);
+  setTimeout(() => t.remove(), ms || 5000);
+}
+
+// Probe the server: Ollama answers /api/tags; OpenAI-compatible servers
+// (LM Studio, llama.cpp) answer /v1/models. Never throws.
+async function llmDetect(cfg) {
+  const base = (cfg.url || LLM_DEFAULT_URL).replace(/\/+$/, '');
+  try {
+    const res = await fetch(base + '/api/tags');
+    if (res.ok) {
+      const j = await res.json();
+      if (Array.isArray(j.models)) {
+        return { kind: 'ollama', models: j.models.map(m => m.name || m.model).filter(Boolean) };
+      }
+    }
+  } catch (e) { /* not Ollama */ }
+  try {
+    const res = await fetch(base + '/v1/models');
+    if (res.ok) {
+      const j = await res.json();
+      if (Array.isArray(j.data) || Array.isArray(j.models)) {
+        const list = j.data || j.models;
+        return { kind: 'openai', models: list.map(m => m.id || m.name).filter(Boolean) };
+      }
+    }
+  } catch (e) { /* not OpenAI-compatible */ }
+  return { kind: null, models: [] };
+}
+
+async function llmChat(cfg, kind, messages) {
+  const base = (cfg.url || LLM_DEFAULT_URL).replace(/\/+$/, '');
+  const url = kind === 'ollama' ? base + '/api/chat' : base + '/v1/chat/completions';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90000);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: cfg.model, messages, stream: false }),
+      signal: ctrl.signal
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const j = await res.json();
+    const text = kind === 'ollama'
+      ? (j.message && j.message.content)
+      : (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content);
+    if (typeof text !== 'string') throw new Error('unexpected reply shape');
+    return text;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function llmAiTurn() {
+  const g = game;
+  if (!g || g.status !== 'playing') return;
+  g.thinking = true;
+  render();
+  let move = null, notice = '';
+  try {
+    const cfg = loadLLMCfg();
+    const det = await llmDetect(cfg);
+    if (g !== game || g.status !== 'playing') return;
+    if (!det.kind) {
+      notice = 'No LLM server found at ' + cfg.url + ' — the built-in engine played instead.';
+    } else if (det.kind === 'ollama' && !det.models.length && !cfg.model) {
+      notice = 'The server has no models yet (pull one, e.g. ollama pull llama3.1:8b) — the built-in engine played instead.';
+    } else {
+      if (!cfg.model) cfg.model = det.models[0] || '';
+      const res = await llmPlayMove(g, msgs => llmChat(cfg, det.kind, msgs));
+      if (g !== game || g.status !== 'playing') return;
+      if (res && res.move) {
+        move = res.move;
+        g.llmModel = cfg.model;
+      } else {
+        notice = 'The LLM produced no legal move after ' + LLM_MAX_TRIES + ' tries — the built-in engine played instead.';
+      }
+    }
+  } catch (err) {
+    notice = 'LLM error: ' + ((err && err.message) || err) + ' — the built-in engine played instead.';
+  }
+  if (g !== game || g.status !== 'playing') return;
+  if (!move) {
+    showToast(notice, 6500);
+    move = findBestMove(g.state, g.difficulty);
+  }
+  g.thinking = false;
+  if (move) doMove(move); else render();
 }
 
 function finishMatch(over) {
@@ -996,6 +1232,8 @@ function finishMatch(over) {
     date: new Date().toISOString(),
     variant: 'enhanced-chess',
     difficulty: game.difficulty,
+    opponent: game.opponent,
+    model: game.llmModel || null,
     result,
     detail: over,
     moves: game.state.moveCount,
@@ -1009,8 +1247,11 @@ function newGame() {
   if (game && game.status === 'playing' && game.state.moveCount > 0) {
     if (!confirm('Start a new game? The current match will be discarded.')) return;
   }
-  game = freshGame(game ? game.difficulty : 'medium');
+  const prev = game;
+  game = freshGame(prev ? prev.difficulty : 'medium');
+  if (prev && prev.opponent === 'llm') game.opponent = 'llm';
   hideBanner();
+  updateLlmPanel();
   render();
 }
 
@@ -1033,6 +1274,8 @@ function resign() {
     date: new Date().toISOString(),
     variant: 'enhanced-chess',
     difficulty: game.difficulty,
+    opponent: game.opponent,
+    model: game.llmModel || null,
     result: 'loss',
     detail: 'resign',
     moves: game.state.moveCount,
@@ -1062,7 +1305,7 @@ async function renderHistory() {
     const when = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
     const badge = m.result === 'win' ? 'win' : m.result === 'loss' ? 'loss' : 'draw';
     const label = m.result === 'win' ? 'WIN' : m.result === 'loss' ? 'LOSS' : 'DRAW';
-    return '<div class="hist-row"><span class="when">' + when + '</span><span class="meta">' + m.difficulty + ' · ' + m.moves + ' moves</span><span class="badge ' + badge + '">' + label + '</span></div>';
+    return '<div class="hist-row"><span class="when">' + when + '</span><span class="meta">' + (m.opponent === 'llm' ? 'LLM' : m.difficulty) + ' · ' + m.moves + ' moves</span><span class="badge ' + badge + '">' + label + '</span></div>';
   }).join('');
 }
 
@@ -1071,7 +1314,16 @@ document.getElementById('difficultySeg').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-d]');
   if (!btn) return;
   document.querySelectorAll('#difficultySeg button').forEach(b => b.classList.toggle('active', b === btn));
-  if (game) game.difficulty = btn.dataset.d;
+  if (!game) return;
+  if (btn.dataset.d === 'llm') {
+    game.opponent = 'llm';
+    game.llmMessages = null; // rebuild the conversation against the current board
+  } else {
+    game.opponent = 'engine';
+    game.difficulty = btn.dataset.d;
+  }
+  updateLlmPanel();
+  render();
 });
 document.getElementById('newGameBtn').addEventListener('click', newGame);
 document.getElementById('resignBtn').addEventListener('click', resign);
@@ -1092,9 +1344,34 @@ document.getElementById('clearBtn').addEventListener('click', async () => {
   renderHistory();
 });
 
+llmUrlEl.addEventListener('change', saveLLMCfg);
+llmModelEl.addEventListener('change', saveLLMCfg);
+llmTestBtn.addEventListener('click', async () => {
+  saveLLMCfg();
+  const cfg = loadLLMCfg();
+  llmTestOut.className = 'llm-out';
+  llmTestOut.textContent = 'Testing ' + cfg.url + ' …';
+  const det = await llmDetect(cfg);
+  if (det.kind === 'ollama') {
+    llmTestOut.className = 'llm-out ok';
+    llmTestOut.textContent = 'Ollama detected.' + (det.models.length ? ' Models: ' + det.models.join(', ') : ' No models pulled yet — run: ollama pull llama3.1:8b');
+  } else if (det.kind === 'openai') {
+    llmTestOut.className = 'llm-out ok';
+    llmTestOut.textContent = 'OpenAI-compatible server detected (LM Studio, llama.cpp, ...).' + (det.models.length ? ' Models: ' + det.models.join(', ') : '');
+  } else {
+    llmTestOut.className = 'llm-out err';
+    llmTestOut.textContent = 'No answer from ' + cfg.url + '. Is Ollama running (ollama serve)? If yes, the browser most likely blocked it: by default Ollama only accepts pages served from http://localhost. Open the game from a local server (see the README), or restart Ollama with OLLAMA_ORIGINS=* to allow any page. LM Studio: start the server and enable CORS.';
+  }
+  if (!llmModelEl.value.trim() && det.models.length) {
+    llmModelEl.value = det.models[0];
+    saveLLMCfg();
+  }
+});
+
 setInterval(() => { if (game && game.status === 'playing' && !game.thinking) render(); }, 1000);
 
 game = freshGame('medium');
+updateLlmPanel();
 render();
 renderHistory();
 </script>
