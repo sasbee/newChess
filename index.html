@@ -62,9 +62,11 @@
   .sq.dark .file-label,.sq.dark .rank-label{color:#e8d5b8}
   .piece{font-size:clamp(1.5rem,5.2vw,2.5rem);line-height:1;z-index:3;transition:transform .12s;text-shadow:0 2px 3px rgba(0,0,0,.4);pointer-events:none}
   .piece.white{
-    color:#fffdf5;
-    -webkit-text-stroke:1.4px rgba(24,15,5,.9);
-    text-shadow:0 2px 4px rgba(0,0,0,.5);
+    color:#fffdf6;
+    text-shadow:
+      0 0 1.5px rgba(12,8,3,.95),
+      0 0 3.5px rgba(12,8,3,.7),
+      0 2px 4px rgba(0,0,0,.45);
   }
   .piece.black{
     color:#150e06;
@@ -185,9 +187,12 @@
 
 <script>
 'use strict';
-// Solid glyphs for both sides; CSS color + rim strokes tell them apart
+// White uses the outline glyph set (U+2654-2658 are never emoji, so the
+// CSS color always applies). Black uses solid glyphs. Do NOT use U+265F
+// for white: on some mobile engines it renders as a black emoji pawn and
+// ignores CSS color.
 const GLYPH = {
-  w: { p:'♟', n:'♞', b:'♝', r:'♜', q:'♛', k:'♚', s:'✦' },
+  w: { p:'♙', n:'♘', b:'♗', r:'♖', q:'♕', k:'♔', s:'✦' },
   b: { p:'♟', n:'♞', b:'♝', r:'♜', q:'♛', k:'♚', s:'✦' }
 };
 const VAL = { p:100, n:320, b:330, r:500, q:900, k:0, s:520 };
