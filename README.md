@@ -1,6 +1,6 @@
 # newChess
 
-**newChess** is an enhanced chess variant built around a brand-new piece — the **Sentinel** — with a built-in AI opponent and persistent match history. It is a single self-contained HTML file: no build step, no dependencies, no network requests. It runs entirely offline — and it is also published on GitHub Pages (see below). The one exception is the optional [Local LLM opponent](#play-against-a-local-llm), which talks only to a server on your own machine.
+**newChess** is an enhanced chess variant built around a brand-new piece — the **Sentinel** — with a built-in AI opponent and persistent match history. It is a single self-contained HTML file: no build step, no dependencies, and no game data leaves your machine. It runs entirely offline — and it is also published on GitHub Pages (see below). The only network requests are the optional [Local LLM opponent](#play-against-a-local-llm), which talks only to a server on your own machine, and a [GoatCounter](https://goatcounter.com/) page-view counter (see [Analytics](#analytics)).
 
 ## Play locally
 
@@ -16,7 +16,7 @@ The game ships with this repository through GitHub Pages:
 
 **https://sasbee.github.io/newChess/**
 
-On a phone, open the link and use **Share → Add to Home Screen** for an app-style icon. The page makes no network requests of its own, so once loaded it keeps working offline too.
+On a phone, open the link and use **Share → Add to Home Screen** for an app-style icon. Once loaded, the game keeps working fully offline — the only network request is a single anonymous page-view ping to the counter (see [Analytics](#analytics)).
 
 ## The new rules
 
@@ -151,17 +151,28 @@ Every finished match — win, loss, draw, or resignation — is stored **in your
 - The sidebar shows lifetime stats: **matches played, wins, win rate**.
 - **Export JSON** downloads every record; **Clear history** wipes them (with confirmation).
 
-Nothing ever leaves your machine — no account, no server, no analytics.
+Match history never leaves your machine — no account, no server, no tracking of your games. (The hosted page pings GoatCounter once per load — see [Analytics](#analytics) — but nothing about your matches is sent.)
 
 ## Features at a glance
 
-- Single file, zero dependencies, fully offline — also playable online via GitHub Pages
+- Single file, zero dependencies, fully offline — also playable online via GitHub Pages (one anonymous page-view ping per load)
 - Sentinel variant rules with legal-move highlighting and check indicator
 - Easy / Medium / Hard AI, move list, game clock
 - Choose your side — **White or Black** (board flips for Black)
 - Optional **Local LLM opponent** (Ollama / LM Studio) — engine-refereed moves with retry and built-in fallback
 - Sound effects with mute toggle, resign, new game, play-again banner
 - Match history with stats, JSON export, and clear
+
+## Analytics
+
+The hosted page includes a [GoatCounter](https://goatcounter.com/) page-view counter — the same script you see in the [`index.html`](index.html) `<head>`:
+
+```html
+<script data-goatcounter="https://sasbee.goatcounter.com/count"
+          async src="//gc.zgo.at/count.js"></script>
+```
+
+GoatCounter is a privacy-friendly, cookie-free analytics service. Each page load sends **one anonymous ping** with the page path — no cookies, no tracking across sites, no personal data. Match history, game state and everything else stay in your browser. The script lives in the shared `index.html`, so opening the file directly may still load the counter — it never affects the game, and it is meant for the hosted page.
 
 ## Repository layout
 
